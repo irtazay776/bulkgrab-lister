@@ -29,6 +29,7 @@ def list_videos():
 
     url = request.args.get("url", "").strip()
     limit = request.args.get("limit", "30")
+    offset = request.args.get("offset", "0")
 
     if not url:
         return jsonify({"error": "missing url parameter"}), 400
@@ -38,11 +39,17 @@ def list_videos():
     except ValueError:
         limit = 30
 
+    try:
+        offset = max(0, int(offset))
+    except ValueError:
+        offset = 0
+
     ydl_opts = {
         "quiet": True,
         "extract_flat": True,   # don't resolve each video fully, just list them
         "skip_download": True,
-        "playlistend": limit,
+        "playliststart": offset + 1,   # yt-dlp uses 1-based indexing
+        "playlistend": offset + limit,
     }
 
     try:
@@ -51,7 +58,17 @@ def list_videos():
     except Exception as e:
         return jsonify({"error": "could not list this profile/url", "detail": str(e)}), 400
 
-    entries = info.get("entries") if info and "entries" in info else [info]
+    entries = info.get("entries") if info and "entries" in info else None
+
+    if entries is None:
+        # No playlist entries at all — this wasn't recognized as a profile
+        # with a video list (private account, no public videos, or the
+        # platform blocked the request).
+        return jsonify({
+            "error": "no videos found for this profile",
+            "detail": "This may be a private account, an account with no public videos, or the platform may be blocking automated access.",
+        }), 400
+
     items = []
 
     for entry in entries or []:
